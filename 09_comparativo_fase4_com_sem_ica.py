@@ -274,6 +274,14 @@ def carregar_ou_extrair_com_ica(max_workers=5):
         print("[CACHE] Carregando dados da Fase 4 COM ICA pre-computados...")
         return np.load(CACHE_COM_ICA_PATH, allow_pickle=True)
 
+    if not os.path.exists(config.PARTICIPANTS_FILE):
+        raise FileNotFoundError(
+            f"Dataset bruto nao encontrado em '{config.DATASET_DIR}'.\n"
+            f"Para gerar os dados COM ICA em 64 canais pela primeira vez, baixe o dataset ds006780 e "
+            f"ajuste DATASET_DIR na linha 10 de 'config.py' (ou copie '{os.path.basename(CACHE_COM_ICA_PATH)}' "
+            f"pronto para a raiz do projeto)."
+        )
+
     print("[EXTRACAO COM ICA] Processando REST, FAST e ASSR com FastICA em 64 canais (1-40 Hz)...")
     df_part = pd.read_csv(config.PARTICIPANTS_FILE, sep='\t')
     df_asd_td = df_part[df_part['group'].isin(['ASD', 'TD'])].copy().reset_index(drop=True)
@@ -330,6 +338,63 @@ def carregar_ou_extrair_com_ica(max_workers=5):
     np.savez_compressed(CACHE_COM_ICA_PATH, **cache_ica)
     print(f"[OK] Extracao e DL COM ICA concluidos em {(time.time()-t_ini)/60.0:.2f} min!\n")
     return np.load(CACHE_COM_ICA_PATH, allow_pickle=True)
+
+def carregar_ou_construir_sem_ica():
+    """
+    Carrega 'cache_multi_paradigma.npz' (SEM ICA). Caso nao exista ou falte as previsoes OOF da
+    BrainNet-CNN 3D ('dl_oof_*'), constroi automaticamente a partir de X_features.npy / y_labels.npy / metadata.csv.
+    """
+    dl_keys = ['dl_oof_rest', 'dl_oof_fast', 'dl_oof_assr']
+
+    if os.path.exists(CACHE_SEM_ICA_PATH):
+        raw_sem = np.load(CACHE_SEM_ICA_PATH, allow_pickle=True)
+        if all(k in raw_sem.files for k in dl_keys):
+            print("[CACHE] Carregando dados da Fase 4 SEM ICA pre-computados...")
+            return raw_sem
+        data_dict = {k: raw_sem[k] for k in raw_sem.files}
+        raw_sem.close()
+        print("[CACHE] 'cache_multi_paradigma.npz' encontrado sem OOFs do Deep Learning. Completando BrainNet-CNN 3D...")
+    else:
+        req_files = [config.X_FEATURES_PATH, config.Y_LABELS_PATH, config.METADATA_PATH]
+        if not all(os.path.exists(p) for p in req_files):
+            raise FileNotFoundError(
+                "Dados SEM ICA nao encontrados.\n"
+                "Opcao 1: Copie 'cache_multi_paradigma.npz' pronto para a raiz do projeto.\n"
+                "Opcao 2: Configure DATASET_DIR em 'config.py' e execute 'python 01_extracao.py' antes deste script."
+            )
+        print("[EXTRACAO SEM ICA] Construindo 'cache_multi_paradigma.npz' a partir de X_features.npy...")
+        raw_built = f4_mod.carregar_ou_construir_cache()
+        data_dict = {k: raw_built[k] for k in raw_built.files}
+        raw_built.close()
+
+    for req_p in ['rest', 'fast', 'assr']:
+        if f'{req_p}_topo' not in data_dict or len(data_dict[f'{req_p}_topo']) == 0:
+            raise ValueError(
+                f"Dados SEM ICA incompletos (paradigma '{req_p}' ausente). "
+                "Apague 'X_features.npy', 'y_labels.npy', 'metadata.csv' e 'cache_multi_paradigma.npz' antigos "
+                "e rode 'python 01_extracao.py' novamente."
+            )
+
+    if not all(k in data_dict for k in dl_keys):
+        print("   [DL SEM ICA] Treinando BrainNet-CNN 3D em REST, FAST e ASSR...")
+        cv = GroupKFold(n_splits=5)
+        folds_pids = [
+            (set(data_dict['rest_grp'][tr_idx]), set(data_dict['rest_grp'][te_idx]))
+            for tr_idx, te_idx in cv.split(data_dict['rest_spec'], data_dict['rest_y'], groups=data_dict['rest_grp'])
+        ]
+        pids_103 = pd.unique(data_dict['rest_grp'])
+        pid_to_idx = {pid: i for i, pid in enumerate(pids_103)}
+
+        for p_dl in ['rest', 'fast', 'assr']:
+            if f'dl_oof_{p_dl}' not in data_dict:
+                data_dict[f'dl_oof_{p_dl}'] = treinar_dl_brainnet_oof(
+                    data_dict[f'{p_dl}_topo'], data_dict[f'{p_dl}_spec'],
+                    data_dict[f'{p_dl}_y'], data_dict[f'{p_dl}_grp'],
+                    folds_pids, pids_103, pid_to_idx, k_feats=60
+                )
+
+    np.savez(CACHE_SEM_ICA_PATH, **data_dict)
+    return np.load(CACHE_SEM_ICA_PATH, allow_pickle=True)
 
 def calcular_prf(y_true, probs, usar_youden=True):
     if usar_youden:
@@ -509,7 +574,7 @@ def executar_comparativo_completo():
     print("===========================================================================================================\n")
 
     data_com_ica = carregar_ou_extrair_com_ica(max_workers=2)
-    data_sem_ica = np.load(CACHE_SEM_ICA_PATH, allow_pickle=True)
+    data_sem_ica = carregar_ou_construir_sem_ica()
 
     # 1. Diagnostico estatistico dos componentes removidos pelo ICA (ASD vs TD)
     print("1. DIAGNOSTICO ESTATISTICO DO ICA (COMPONENTES OCULARES REMOVIDOS POR EXAME: ASD vs. TD)")

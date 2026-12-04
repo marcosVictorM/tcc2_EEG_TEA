@@ -1,52 +1,138 @@
-# Diagnóstico Computacional do TEA via Eletroencefalografia (EEG)
+# Diagnóstico Computacional do TEA via Eletroencefalografia (EEG) — Fase 4 (Sem ICA vs. Com ICA)
 
 **Contexto:** Trabalho de Conclusão de Curso (TCC) — Engenharia da Computação, PUC Minas.
 
 ---
 
-## 1. Visão Geral
+## 1. Visão Geral do Experimento Atual
 
-Este repositório contém a implementação metodológica e experimental para a triagem, explicabilidade neurofisiológica e auxílio ao diagnóstico automatizado do **Transtorno do Espectro Autista (TEA / ASD)** em comparação com indivíduos **Neurotípicos (TD)**, a partir de sinais de Eletroencefalografia (EEG) multi-paradigma.
+Este repositório implementa e compara a classificação computacional do **Transtorno do Espectro Autista (`ASD` / `TEA`)** versus **Desenvolvimento Típico (`TD`)** na **Fase 4 (Multi-Paradigma)** utilizando sinais de EEG do repositório público **SFARI_EEG multi-paradigm dataset (OpenNeuro `ds006780`)**.
 
-A pesquisa investiga e compara de forma progressiva:
-1. **Machine Learning Clássico com Engenharia de Biomarcadores Relativos** (Potência Espectral Relativa, Razões Logarítmicas de Maturação Cortical, Transformada Z de Fisher e Limpeza Automática de Artefatos via IQR Intra-Sujeito).
-2. **Deep Learning Topológico 3D (`BrainNet-CNN`)** com aumento de dados temporal (*Chunking Augmentation* + *Overlap* de 50%), preservando a geometria espacial dos 19 eletrodos do Sistema Internacional 10-20.
-3. **Geometria Riemanniana no Espaço Tangente ($\text{SPD}$) + Teoria dos Grafos Corticais + Super-Fusão Multi-Paradigma (*Stacking*)**, treinando algoritmos especialistas para cada modalidade de exame sob validação cruzada rigorosa por sujeito (`GroupKFold` de 5 *folds*, livre de *data leakage*).
-4. **Estudo Científico de Ablação e Padrões de Interferência nos 7 Exames Completos (503.256 Épocas em 5 Bandas, incluindo Gama 30–45 Hz):** Remoção sistemática de bandas oscilatórias (*Leave-One-Band-Out*) e regiões corticais (*Leave-One-Region-Out*), identificando onde a banda Gama e canais periféricos fornecem sinal cognitivo real vs. onde introduzem interferência eletromiográfica (EMG), elevando a acurácia global pós-poda para **83,50%** (**82,86% balanceada**).
+O script principal atual — **[`09_comparativo_fase4_com_sem_ica.py`](09_comparativo_fase4_com_sem_ica.py)** — executa a avaliação pareada completa dos **18 modelos da Fase 4** (Especialistas Unimodais, Modelos Híbridos Tabulares, Deep Learning Topológico 3D `BrainNet-CNN` e 5 arquiteturas de Multi-Fusão) sob duas condições idênticas de pré-processamento:
+1. **Sem ICA:** redução direta para os 19 eletrodos do Sistema Internacional 10-20.
+2. **Com ICA em 64 Canais (`FastICA`):** limpeza de artefatos oculares verticais (`Fp1/Fp2`) e horizontais (`F7/F8`) sobre os 64 canais EEG antes da projeção para os 19 canais, acompanhada do teste estatístico de **Mann-Whitney** sobre os componentes removidos.
+
+Toda a avaliação utiliza validação cruzada **5-Fold agrupada por participante (`GroupKFold`)** (sem vazamento entre treino e teste) e reporta exclusivamente **Precisão (*Precision*)**, **Recall (*Sensitivity*)** e **F1-Score** (`ASD`, `TD`, `Macro` e `Weighted`).
+
+📄 **Documento completo com metodologia, arquitetura de cada modelo e tabelas para o artigo:** [`Artigo_Fase4_Modelos_e_Resultados_ICA.md`](Artigo_Fase4_Modelos_e_Resultados_ICA.md)
+
+### Resumo dos Principais Resultados (`Precisão`, `Recall` e `F1-Score`)
+
+| Modelo da Fase 4 | Condição | Limiar | Precisão ASD | Recall ASD | **F1-ASD** | **F1-TD** | **F1-Macro** | **F1-Weighted** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`MultiFusao_1_Global`** | **Sem ICA** | Youden (`0,434`) | 81,69% | **92,06%** | **86,57%** | 75,00% | **80,78%** | **82,08%** |
+| **`MultiFusao_2_Equilibrada`** | **Sem ICA** | `0,500` *(Youden = 0,500)* | **88,89%** | 76,19% | **82,05%** | **76,40%** | **79,23%** | **79,86%** |
+| **`REST_Espectral_LogReg`** | **Sem ICA** | Youden (`0,605`) | 87,04% | 74,60% | **80,34%** | 74,16% | 77,25% | 77,94% |
+| **`FAST_Hibrido_SVM`** | **Sem ICA** | Youden (`0,460`) | 73,97% | 88,52% | **80,60%** | 60,61% | 70,60% | 72,80% |
+| **`REST_BrainNetCNN_3D`** | **Com ICA** | Youden (`0,508`) | 70,83% | **80,95%** | **75,56%** | 53,52% | 64,54% | 67,00% |
+| **`REST_BrainNetCNN_3D`** | **Com ICA** | Fixo (`0,500`) | 69,86% | **80,95%** | **75,00%** | 51,43% | 63,21% | 65,85% |
+| **`FAST_Hibrido_SVM`** | **Com ICA** | Youden (`0,523`) | 72,31% | 77,05% | **74,60%** | 56,76% | **65,68%** | **67,64%** |
+| **`MultiFusao_3_DL_Hibrida`** | **Com ICA** | Youden (`0,550`) | **81,40%** | 55,56% | **66,04%** | **64,00%** | **65,02%** | **65,25%** |
+| **`MultiFusao_3_DL_Hibrida`** | **Com ICA** | Fixo (`0,500`) | 75,00% | 66,67% | **70,59%** | 59,77% | **65,18%** | **66,39%** |
 
 ---
 
-## 2. Base de Dados (SFARI_EEG Multi-Paradigm BIDS — `ds006780`)
+## 2. Passo a Passo para Rodar Somente o Último Script (`09_comparativo_fase4_com_sem_ica.py`)
 
-Após uma fase piloto inicial com 56 indivíduos (arquivos `.set`), o projeto migrou para a base clínica pública **SFARI_EEG multi-paradigm dataset (BIDS)**, desenvolvida no *Albert Einstein College of Medicine* e disponibilizada no repositório OpenNeuro:
-* **Referência / DOI:** `doi:10.18112/openneuro.ds006780.v1.0.0` (Licença CC0).
-* **Coorte Clínica Avaliada:** **103 participantes elegíveis** (**63 TEA [ASD]** e **40 Neurotípicos [TD]**, faixa etária de 8 a 14,5 anos).
-* **Todos os 7 Paradigmas Extraídos e Processados (503.256 épocas de 2s com 50% de sobreposição em 5 Bandas: Delta, Theta, Alpha, Beta e Gamma):**
-  * **`rest` (*Resting State* — `.bdf`):** Estado de repouso espontâneo (103 sujeitos | 36.389 épocas).
-  * **`fast` (*FAST Face Processing* — `.bdf`):** Atenção social a faces vs. objetos (102 sujeitos | 88.840 épocas).
-  * **`assr` (*Auditory Steady-State Response* — `.bdf`):** Sincronização auditiva rítmica a 27/40 Hz (96 sujeitos | 46.751 épocas).
-  * **`avsrt` (*Audiovisual Simple Reaction Time* — `.bdf`):** Tempo de reação simples audiovisual (93 sujeitos | 82.105 épocas).
-  * **`beepflash` (*Cross-Sensory Attention* — `.bdf`):** Alternância atencional multissensorial (91 sujeitos | 108.089 épocas).
-  * **`ic` (*Illusory Contours* — `.bdf`):** Integração visual de contornos ilusórios de Kanizsa (99 sujeitos | 82.674 épocas).
-  * **`motor` (*Mobile EEG on Treadmill* — `.vhdr`/`.eeg`):** Processamento sensório-motor em caminhada na esteira (95 sujeitos | 58.408 épocas).
+### Passo 1: Clonar o Repositório e Configurar o Ambiente Virtual (`venv`)
+
+Recomendado **Python 3.10 ou 3.11**. No terminal (PowerShell no Windows):
+
+```powershell
+git clone https://github.com/marcosVictorM/tcc2_EEG_TEA.git
+cd tcc2_EEG_TEA
+
+# Criar e ativar o ambiente virtual
+python -m venv venv
+.\venv\Scripts\activate
+# (Em Linux/macOS: source venv/bin/activate)
+```
+
+### Passo 2: Instalar as Dependências
+
+Com o ambiente `(venv)` ativo:
+
+```powershell
+pip install --upgrade pip
+pip install numpy pandas scipy scikit-learn mne tensorflow matplotlib
+```
+
+### Passo 3: Escolher a Rota de Execução (O que Rodar Antes / Precisa de Extração?)
+
+Como os arquivos brutos `.bdf` do OpenNeuro e os caches `.npy`/`.npz` não são versionados no Git (estão no `.gitignore`), siga **exatamente uma** das três rotas abaixo:
+
+#### Rota A — Mais Rápida: Usar os Caches Prontos (~10 segundos, sem baixar o dataset bruto)
+* **Precisa rodar extração antes?** **Não.**
+* **O que copiar para a raiz do projeto (`TCC_EEG/`):**
+  1. `cache_multi_paradigma.npz` (~29,3 MB) — contém tensores, vetores espectrais, features Riemannianas e OOFs `dl_oof_*` **Sem ICA**.
+  2. `cache_multi_paradigma_com_ica.npz` (~23,2 MB) — contém os mesmos dados **Com ICA em 64 canais** + contagens de ICs removidos.
+* **Comando único para rodar:**
+  ```powershell
+  python 09_comparativo_fase4_com_sem_ica.py
+  ```
+
+#### Rota B — Completa do Zero (a partir do dataset bruto OpenNeuro `ds006780`)
+* **Precisa de nova extração?** **Sim**, em **duas etapas** (uma para o sinal **Sem ICA** e outra automática para o sinal **Com ICA em 64 canais**):
+  1. Baixe o dataset **`ds006780`** no OpenNeuro (`https://openneuro.org/datasets/ds006780`).
+  2. Abra [`config.py`](config.py) e edite a linha 10 (`DATASET_DIR`) apontando para a pasta baixada:
+     ```python
+     DATASET_DIR = r'D:\caminho\para\ds006780-download'
+     ```
+  3. **Limpe caches antigos** caso existam na pasta (veja a Seção 3 abaixo).
+  4. **Execute primeiro a extração Sem ICA** (`01_extracao.py`):
+     ```powershell
+     python 01_extracao.py
+     ```
+     *Gera `X_features.npy` (~997,2 MB, formato `171.980 × 760`), `y_labels.npy` (~1,31 MB) e `metadata.csv` (~9,23 MB) para `rest`, `fast` e `assr`.*
+  5. **Execute o script final** (`09_comparativo_fase4_com_sem_ica.py`):
+     ```powershell
+     python 09_comparativo_fase4_com_sem_ica.py
+     ```
+     *Na primeira execução sem caches `.npz`, ele automaticamente:*
+     * Constrói `cache_multi_paradigma.npz` (Sem ICA) e treina a `BrainNet-CNN 3D` a partir do `X_features.npy`;
+     * Lê diretamente os `.bdf` brutos em **64 canais**, aplica o `FastICA`, reconstrói os tensores/features, treina a `BrainNet-CNN 3D` pós-ICA e salva `cache_multi_paradigma_com_ica.npz` (~14 minutos na primeira vez; ~10 segundos nas execuções seguintes);
+     * Imprime o teste de Mann-Whitney e todas as tabelas comparativas de Precisão, Recall e F1-Score.
+
+> **Importante:** Para rodar o `09_comparativo_fase4_com_sem_ica.py`, **NÃO é necessário rodar** os scripts `02_treinamento_ml.py`, `03_treinamento_dl.py`, `04_graficos.py`, `05_fusao_multi_paradigma.py`, `06_extracao_7_paradigmas_5_bandas.py`, `07_estudo_diferencial_ablacao.py` nem `08_validacao_auditoria_blindada.py`.
+
+#### Rota C — Já possui `X_features.npy`, `y_labels.npy` e `metadata.csv` válidos (Sem ICA), mas ainda não tem `cache_multi_paradigma_com_ica.npz`
+* **Precisa rodar o `01_extracao.py` de novo?** **Não** (desde que o seu `X_features.npy` esteja atualizado — veja as verificações na Seção 3).
+* **Precisa do dataset `.bdf` bruto configurado no `config.py`?** **Sim!** O arquivo `X_features.npy` possui apenas os **19 canais** já extraídos, portanto **não serve para rodar o ICA em 64 canais**. O `09_comparativo_fase4_com_sem_ica.py` vai ler `X_features.npy` para montar o lado **Sem ICA** e precisará acessar o `DATASET_DIR` com os `.bdf` originais para gerar `cache_multi_paradigma_com_ica.npz`.
 
 ---
 
-## 3. Síntese dos Resultados Alcançados (Validação 5-Fold por Sujeito)
+## 3. Caches e Extrações Antigas que Podem Atrapalhar (Leia Antes de Rodar!)
 
-Todos os resultados abaixo foram avaliados estritamente no nível do paciente (`Subject-level GroupKFold` de 5 *folds*), garantindo que épocas ou blocos (*chunks*) de um mesmo participante **jamais** se misturem entre treino e teste:
+Se você já rodou versões anteriores do projeto nesta pasta, **arquivos de extração ou cache antigos podem gerar resultados errados silenciosamente ou impedir o cálculo correto**. Confira a tabela abaixo:
 
-| Fase / Arquitetura Avaliada | Paradigmas Utilizados | Acertos Totais | Acurácia Bruta (%) | Acurácia Balanceada (%) | Especificidade TD (%) | Sensibilidade ASD (%) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Fase 1.4:** HGB em Épocas Brutas (PSD Absoluto) | `REST` | 58 / 103 | 56,31% | 51,96% | 32,50% (13/40) | 71,43% (45/63) |
-| **Fase 1.5:** SVM RBF + Biomarcadores Relativos | `REST` | 69 / 103 | 66,99% | 66,17% | 62,50% (25/40) | 69,84% (44/63) |
-| **Fase 1.6:** Ensemble Híbrido (Fusão Precoce) | `REST + FAST + ASSR` | 70 / 103 | 67,96% | 63,31% | 42,50% (17/40) | 84,13% (53/63) |
-| **Fase 2.5:** Deep Learning `BrainNet-CNN` 3D (Limiar 0.50) | `REST` (6 *chunks*/suj) | 74 / 103 | 71,84% | 69,23% | 57,50% (23/40) | 80,95% (51/63) |
-| **Fase 3.2:** `BrainNet-CNN` 3D + Calibração de Youden | `REST` (6 *chunks*/suj) | 76 / 103 | 73,79% | 74,92% | 80,00% (32/40) | 69,84% (44/63) |
-| **Fase 4 (Campeão Equilíbrio):** Super-Fusão 3 Exames | `REST + Δ_ASSR + Δ_FAST` | 82 / 103 | 79,61% | 80,60% | 85,00% (34/40) | 76,19% (48/63) |
-| **Fase 4 (Campeão Triagem):** Super-Fusão 3 Exames | `REST + FAST + ASSR + Δ_ASSR` | 85 / 103 | 82,52% | 79,78% | 67,50% (27/40) | **92,06% (58/63)** |
-| **Fase 5 (Fusão Cega 7 Exames):** Sem Poda de Ruído | Todos os 7 Exames | 81 / 103 | 78,64% | 79,35% | 82,50% (33/40) | 76,19% (48/63) |
-| **Fase 5 (Recorde Geral Pós-Ablação):** Poda de Interferências | **`REST + FAST + AVSRT + Motor`** | **86 / 103** | **83,50%** | **82,86%** | **80,00% (32/40)** | **85,71% (54/63)** |
+| Arquivo na Pasta | Quando Ele Atrapalha / Causa Erro | O Que Fazer |
+| :--- | :--- | :--- |
+| **`X_features.npy`**, **`y_labels.npy`**, **`metadata.csv`** | **1)** Se foram extraídos antes da ativação do `EPOCH_OVERLAP = 1.0` (~86 mil épocas em vez de **171.980**);<br>**2)** Se contêm apenas `rest` (sem `fast` e `assr`), pois o `01_extracao.py` pula o que já está no `metadata.csv`, mas um arquivo antigo de outra base (56 sujeitos `.set`) quebra os grupos;<br>**3)** **CRÍTICO:** Se foram gerados numa branch onde alguém ligou `USAR_ICA = True` dentro do `01_extracao.py`, pois o bloco "Sem ICA" do `09` passaria a ler dados já filtrados por ICA! | Confira se `X_features.npy` tem shape `(171980, 760)` e foi gerado **Sem ICA**. Na dúvida, **apague os 3 arquivos** e rode `python 01_extracao.py` novamente. |
+| **`cache_multi_paradigma.npz`** | **1)** Se foi gerado a partir de um `X_features.npy` antigo/incompleto ou contaminado por ICA, o `09` carregará o cache antigo direto e ignorará qualquer novo `X_features.npy`.<br>*(Obs.: se ele tiver sido gerado pelo `05_fusao_multi_paradigma.py` apenas sem as chaves `dl_oof_*`, o `09` agora completa automaticamente essas chaves.)* | Apague se você alterou o `X_features.npy` ou quer garantir reconstrução limpa dos dados **Sem ICA**. |
+| **`cache_multi_paradigma_com_ica.npz`** | Se você alterar parâmetros de extração/ICA em `09_comparativo_fase4_com_sem_ica.py` ou no `config.py`, ele continuará carregando o arquivo antigo salvo em disco em vez de re-extrair dos `.bdf`. | Apague sempre que quiser forçar uma nova extração **Com ICA** dos arquivos `.bdf`. |
+| `cache_7_paradigmas_5_bandas.npz` e arquivos `.png` | **Não atrapalham.** Pertencem às Fases 5 e 6 (`06`, `07`, `08`) e não são lidos pelo `09_comparativo_fase4_com_sem_ica.py`. | Pode manter normalmente na pasta. |
+
+### Comando de Verificação Rápida dos Arquivos Atuais
+Para conferir se o seu `X_features.npy` atual está no formato esperado antes de rodar o `09`:
+
+```powershell
+python -c "import numpy as np, pandas as pd; X=np.load('X_features.npy', mmap_mode='r'); df=pd.read_csv('metadata.csv'); print('Shape X:', X.shape); print(df.groupby('paradigma')['participante_id'].agg(['count','nunique']))"
+```
+Saída esperada para `X_features.npy` válido (Sem ICA): `Shape X: (171980, 760)`, com `rest` (`103` sujeitos / `36389` épocas), `fast` (`102` sujeitos / `88840` épocas) e `assr` (`96` sujeitos / `46751` épocas).
+
+### Comando de Reset Limpo (Para Refazer Tudo do Zero sem Lixo de Cache)
+Execute no PowerShell (dentro da pasta `TCC_EEG/`) caso queira apagar todos os caches da Fase 4 antes de rodar a **Rota B**:
+
+```powershell
+Remove-Item -ErrorAction SilentlyContinue X_features.npy, y_labels.npy, metadata.csv, cache_multi_paradigma.npz, cache_multi_paradigma_com_ica.npz
+```
+*(Em Linux/macOS: `rm -f X_features.npy y_labels.npy metadata.csv cache_multi_paradigma.npz cache_multi_paradigma_com_ica.npz`)*
+
+Em seguida, rode em ordem:
+```powershell
+python 01_extracao.py
+python 09_comparativo_fase4_com_sem_ica.py
+```
 
 ---
 
@@ -55,96 +141,21 @@ Todos os resultados abaixo foram avaliados estritamente no nível do paciente (`
 ```text
 TCC_EEG/
 │
-├── config.py                                      # Configurações globais (7 paradigmas, 5 bandas c/ Gama e regiões corticais)
-├── 01_extracao.py                                 # Extração inicial BIDS (.bdf) dos 3 primeiros paradigmas em 4 bandas
-├── 02_treinamento_ml.py                           # Fase 1: Machine Learning Clássico (SVM RBF e Ensemble Precoce)
-├── 03_treinamento_dl.py                           # Fase 2 e 3: Deep Learning Topológico 3D (BrainNet-CNN + Youden)
-├── 04_graficos.py                                 # Geração das Matrizes de Confusão em alta resolução (.png)
-├── 05_fusao_multi_paradigma.py                    # Fase 4: Especialistas por Paradigma e Super-Fusão (3 exames)
-├── 06_extracao_7_paradigmas_5_bandas.py           # Fase 5: Extração paralela dos 7 exames (.bdf e .vhdr) nas 5 bandas
-├── 07_estudo_diferencial_ablacao.py               # Fase 5: Ablação de bandas/lobos, análise de interferência e Fusão (83,50%)
-├── 08_validacao_auditoria_blindada.py             # Fase 6: Validação auditada sem canais oculares (15ch Riemann) em 10 sorteios
-├── Documentacao_Processo.md                       # Relatório científico completo de todas as fases, tabelas e descobertas
-├── Plano_TCC.md                                   # Planejamento metodológico inicial do projeto
-├── ablacao_bandas_7_exames.png                    # Mapa de calor: relevância vs. interferência das 5 bandas nos 7 exames
-├── ablacao_regioes_7_exames.png                   # Mapa de calor: relevância vs. interferência dos 5 lobos nos 7 exames
-├── comparativo_7_paradigmas_gama.png              # Comparativo dos 7 exames (4 vs. 5 bandas + taxa de ruído IQR)
-├── matriz_confusao_fase5_super_fusao_83_5.png     # Matriz de Confusão do Recorde Geral (83,50% Bruta | 82,86% Balanceada)
-├── .gitignore                                     # Exclusão de ambientes virtuais (venv) e matrizes pesadas (.npy/.npz)
-└── README.md                                      # Guia do projeto e instruções de reprodução
+├── config.py                                      # Configurações globais (DATASET_DIR, canais 10-20, bandas, parâmetros)
+├── 01_extracao.py                                 # Pré-requisito (Rota B): extração Sem ICA de REST, FAST e ASSR (.bdf)
+├── 09_comparativo_fase4_com_sem_ica.py            # SCRIPT PRINCIPAL ATUAL: Fase 4 completa Sem ICA vs. Com ICA (64ch)
+├── Artigo_Fase4_Modelos_e_Resultados_ICA.md       # Documento científico completo da Fase 4 (modelos, métodos e tabelas)
+│
+├── 02_treinamento_ml.py                           # Histórico (Fase 1): Machine Learning Clássico
+├── 03_treinamento_dl.py                           # Histórico (Fases 2 e 3): BrainNet-CNN 3D isolada em REST
+├── 04_graficos.py                                 # Histórico: geração de matrizes de confusão em PNG
+├── 05_fusao_multi_paradigma.py                    # Histórico (Fase 4 original Sem ICA)
+├── 06_extracao_7_paradigmas_5_bandas.py           # Histórico (Fase 5): extração dos 7 exames em 5 bandas
+├── 07_estudo_diferencial_ablacao.py               # Histórico (Fase 5): estudo de ablação espectral e anatômica
+├── 08_validacao_auditoria_blindada.py             # Histórico (Fase 6): auditoria sem canais oculares (15ch) em 10 sorteios
+├── Documentacao_Processo.md                       # Histórico cronológico completo das Fases 1 a 6
+├── Plano_TCC.md                                   # Planejamento inicial do TCC
+├── *.png                                          # Figuras e matrizes geradas nas fases anteriores
+├── .gitignore                                     # Ignora venv/, dataset/, *.npy, *.npz e metadata.csv
+└── README.md                                      # Este guia de execução
 ```
-
----
-
-## 5. Como Rodar os Testes em Outra Máquina (Passo a Passo)
-
-Qualquer integrante do grupo ou avaliador pode reproduzir todos os experimentos seguindo os passos abaixo:
-
-### Passo 1: Clonar o Repositório e Criar o Ambiente Virtual (`venv`)
-Certifique-se de possuir o **Python 3.10 ou 3.11** instalado. No terminal (PowerShell ou CMD), execute:
-
-```powershell
-git clone <URL_DO_REPOSITORIO>
-cd TCC_EEG
-
-# Criar ambiente virtual
-python -m venv venv
-
-# Ativar o ambiente virtual (Windows)
-.\venv\Scripts\activate
-# (No Linux/macOS use: source venv/bin/activate)
-```
-
-### Passo 2: Instalar as Dependências
-Com o ambiente virtual `(venv)` ativo, instale os pacotes científicos necessários:
-
-```powershell
-pip install --upgrade pip
-pip install numpy pandas scipy scikit-learn mne tensorflow matplotlib seaborn
-```
-
-### Passo 3: Preparar os Dados (Duas Opções)
-
-Como os arquivos brutos de EEG (`.bdf` e `.vhdr`) e as matrizes de cache (`.npy` / `.npz`) são grandes, eles estão listados no `.gitignore`. Escolha **uma** das duas opções:
-
-* **Opção A — Rápida (Recomendada para o Grupo):**
-  Copie o arquivo compacto pré-extraído `cache_7_paradigmas_5_bandas.npz` (~37 MB, para rodar toda a Fase 5 com os 7 exames) e/ou `X_features.npy`, `y_labels.npy`, `metadata.csv` (para rodar as Fases 1 a 4) diretamente para a pasta raiz `TCC_EEG/`. Com isso, **não é necessário** baixar os 75 GB de arquivos brutos do OpenNeuro!
-
-* **Opção B — Extração Completa do Zero (A partir da Base Bruta OpenNeuro):**
-  1. Baixe o dataset **ds006780** no OpenNeuro (`https://openneuro.org/datasets/ds006780`).
-  2. No arquivo `config.py`, altere a variável `DATASET_DIR` (linha 10) para a pasta onde o dataset foi salvo:
-     ```python
-     DATASET_DIR = r'D:\caminho\para\ds006780-download'
-     ```
-  3. Execute o extrator paralelo dos 7 paradigmas em 5 bandas (~12 minutos em 6 núcleos):
-     ```powershell
-     python 06_extracao_7_paradigmas_5_bandas.py
-     ```
-     *(Opcional: caso deseje regerar também a matriz bruta `X_features.npy` das Fases 1 a 3, execute `python 01_extracao.py`)*
-
-### Passo 4: Executar os Modelos, Ablações e Gerar os Gráficos
-
-1. **Rodar a Fase 5 Completa (7 Exames + Ablação de Bandas e Lobos + Poda de Interferência — 83,50%):**
-   ```powershell
-   python 07_estudo_diferencial_ablacao.py
-   ```
-2. **Rodar a Fase 4 (Especialistas nos 3 Primeiros Exames + Geometria Riemanniana):**
-   ```powershell
-   python 05_fusao_multi_paradigma.py
-   ```
-3. **Rodar a Fase 3.2 (Deep Learning Topológico 3D — `BrainNet-CNN` + Youden):**
-   ```powershell
-   python 03_treinamento_dl.py
-   ```
-4. **Rodar a Fase 1 (Machine Learning Clássico — SVM RBF e Ensemble Precoce):**
-   ```powershell
-   python 02_treinamento_ml.py
-   ```
-5. **Regerar todas as Matrizes de Confusão (`.png`):**
-   ```powershell
-   python 04_graficos.py
-   ```
-6. **Rodar a Fase 6 (Validação Auditada sem Canais Oculares `Fp1, Fp2, F7, F8` + Empilhamento Aninhado em 10 Sorteios):**
-   ```powershell
-   python 08_validacao_auditoria_blindada.py
-   ```
